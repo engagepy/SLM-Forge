@@ -10,8 +10,9 @@ permissions:
 
 jobs:
   test:
-    # MLX needs Apple Silicon; macos-14 runners are arm64.
-    runs-on: macos-14
+    # MLX needs Apple Silicon; macos-latest runners are arm64. Not pinned: GitHub retired macos-14
+    # and every run was cancelled at once ("configuration not supported").
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
