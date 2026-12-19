@@ -30,6 +30,18 @@ def _get(d: dict, path: str, default=None):
     return d
 
 
+def _num(d: dict, path: str) -> float:
+    """A number at `path`, or 0: a spec written by hand may hold "8k" or nothing there."""
+    v = _get(d, path)
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+
+
+def _items(d: dict, path: str) -> list[dict]:
+    """The mappings in the list at `path`; anything else there is skipped."""
+    v = _get(d, path)
+    return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
+
+
 TYPE_NAMES = {"string": "str", "boolean": "bool", "number": "num", "integer": "int", "null": "null"}
 
 
@@ -76,23 +88,21 @@ def _warnings(spec: dict) -> list[str]:
             f"Base model: the spec asks for {bm}; the Tuner proposes a model that fits this Mac's memory "
             "(LoRA, usually 4-bit), which may be this one or a smaller one."
         )
-    long_in = max(
-        _get(spec, "task_contract.input.max_input_tokens", 0), _get(spec, "data.chunking.max_tokens_per_chunk", 0)
-    )
+    long_in = max(_num(spec, "task_contract.input.max_input_tokens"), _num(spec, "data.chunking.max_tokens_per_chunk"))
     if long_in > LONG_INPUT_TOKENS:
         w.append(
             f"Input length: the spec allows {long_in}-token inputs; on a Mac, models around 3-4B train at about "
             "512-1024 tokens per example (prompt and answer together). Longer examples are dropped, so the data "
             "has to be split into short pieces (a clause or section each)."
         )
-    for g in _get(spec, "data.gold") or []:
+    for g in _items(spec, "data.gold"):
         if g.get("map"):
             w.append(
                 f"Data: the transform {g['map']} for {g.get('name', 'a dataset')} doesn't exist here. The Tuner maps "
                 "columns onto examples, which can't build nested JSON from span annotations; without a converted "
                 "copy of this dataset, training falls back to AI-written examples (at most 200)."
             )
-    phases = _get(spec, "training.phases") or []
+    phases = _items(spec, "training.phases")
     if any(p.get("method") == "full" for p in phases):
         w.append("Training: full fine-tuning isn't supported; SLM Forge trains LoRA adapters.")
     if any(p.get("sweep") for p in phases):
@@ -104,7 +114,7 @@ def _warnings(spec: dict) -> list[str]:
         w.append(f"Training: {fw} isn't used; SLM Forge trains with mlx-lm.")
     if _get(spec, "training.logging.backend"):
         w.append(f"Logging: {_get(spec, 'training.logging.backend')} isn't used; metrics show in the Studio.")
-    n = _get(spec, "data.synthetic.target_rows", 0)
+    n = _num(spec, "data.synthetic.target_rows")
     if _get(spec, "data.synthetic.enabled") and n > MAX_SYNTHETIC_TOTAL:
         w.append(
             f"Synthetic data: the spec asks for {n} rows; SLM Forge writes at most {MAX_SYNTHETIC_TOTAL} "
@@ -116,12 +126,12 @@ def _warnings(spec: dict) -> list[str]:
         w.append(f"Inference: {eng} isn't used; the model runs with MLX.")
     if _get(spec, "inference.structured_decoding.enabled"):
         w.append("Inference: constrained (structured) decoding isn't available; the output format is learned.")
-    for b in _get(spec, "eval.baselines") or []:
+    for b in _items(spec, "eval.baselines"):
         if b.get("mode") == "zero_shot" and str(b.get("id", "")).startswith("${"):
             w.append(f"Evaluation: baseline {b.get('label', b['id'])} needs an external model and isn't run.")
     if _get(spec, "eval.harness"):
         w.append(f"Evaluation: {_get(spec, 'eval.harness')} isn't run; evaluate_model scores a fixed test set.")
-    for v in _get(spec, "quantization.variants") or []:
+    for v in _items(spec, "quantization.variants"):
         if v.get("format") != "gguf":
             w.append(f"Quantization: {v.get('format')} isn't supported; exports are MLX, with optional GGUF.")
     if _get(spec, "publish.enabled"):
@@ -144,13 +154,27 @@ def load(text: str) -> dict:
     if not isinstance(spec.get("task_contract"), dict) or not _get(spec, "meta.one_liner"):
         raise ValueError("A build spec needs `meta.one_liner` and a `task_contract`.")
 
-    gold = _get(spec, "data.gold") or []
+    try:
+        return _map(spec)
+    except (TypeError, AttributeError, KeyError) as e:
+        # Regression: a hand-written spec with a section of the wrong shape (a string where a mapping
+        # belongs) crashed the import with a 500 instead of saying the file was wrong.
+        raise ValueError(f"The spec has a section in an unexpected shape ({type(e).__name__}: {e}).") from e
+
+
+def _roles(g: dict) -> str:
+    r = g.get("role", [])
+    return "/".join(map(str, r)) if isinstance(r, list) else str(r)
+
+
+def _map(spec: dict) -> dict:
     sources = [
-        f"{g['source']['id']} ({g.get('license', 'licence unknown')}; {'/'.join(g.get('role', []))})"
-        for g in gold
+        f"{g['source']['id']} ({g.get('license', 'licence unknown')}; {_roles(g)})"
+        for g in _items(spec, "data.gold")
         if _get(g, "source.type") == "hf_dataset" and _get(g, "source.id")
     ]
-    test = _get(spec, "data.splits.test") or {}
+    test = _get(spec, "data.splits.test")
+    test = test if isinstance(test, dict) else {}
     metrics = [m["name"] for m in _get(spec, "eval.metrics") or [] if isinstance(m, dict) and "name" in m]
     gates = [str(g) for g in _get(spec, "eval.gates") or [] if "baselines." not in str(g)]
     plan = {

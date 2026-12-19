@@ -80,7 +80,7 @@ m37labs-slm-forge`; PyPI name, since `slm-forge` was too close to an existing pr
 
 ```bash
 uv sync                                    # Python deps (never create a venv/interpreter by hand)
-uv run pytest -q                           # ~210 tests, no GPU/network/keys, ~10 s. Must pass.
+uv run pytest -q                           # ~235 tests, no GPU/network/keys, ~10 s. Must pass.
 uv run ruff check src tests && uv run ruff format src tests
 npm --prefix web ci && npm --prefix web run build   # tsc -b + vite build into src/slm/web_dist. Must be clean.
 uv run slm serve                           # http://127.0.0.1:8000
@@ -127,6 +127,9 @@ src/slm/
   hardware.py      chip/RAM detect, memory estimators, max_params_for_budget
   sessions.py      machine-wide overview (capacity + per-project state), stop_project, resume_project
   profile.py       user level + notes, prompt_section() injected into Tuner instructions
+  spec.py          build specs (YAML, kind: slm_build) → {project, warnings}: name, goal, the output contract
+                   as a compact system prompt, and a plan; what the Mac can't do becomes a warning.
+                   POST /api/projects/from-spec (preview creates nothing), `slm spec`, Home's import button
   storage.py       disk footprint (workspace parts + downloaded models), cached a minute; in /api/system.
                    inventory(); remove_model / delete_export / delete_project (files + rows + Tuner
                    memory; models stay unless removed explicitly); each returns freed_gb.
@@ -302,6 +305,9 @@ docs/brag/         the promo video shown in the README
   - Only `POST /api/projects/{id}/tuner/start` starts the Tuner. Home's create flow calls it, and so
     does the Studio's "Start the Tuner" button.
   - The Studio has **no** auto-kickoff effect. Don't add one back.
+  - Importing a build spec (`spec.load`, `/api/projects/from-spec`) only creates the project;
+    the caller then calls `tuner/start`, which sends a spec-aware kickoff when `plan.source`
+    starts with `spec:`. A spec never starts a run, publishes or lifts a cap by itself.
 - **Halt:**
   - `Tuner.halt(pid)` cancels the in-flight run with `cancel("immediate")` and drops queued
     messages. `"after_turn"` would still run pending tool calls.
