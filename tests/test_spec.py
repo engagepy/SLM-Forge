@@ -55,6 +55,39 @@ def test_bad_specs_are_refused(text):
         spec.load(text)
 
 
+MINIMAL = "kind: slm_build\nmeta: {one_liner: A tiny model}\ntask_contract: {output: {format: json}}\n"
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "task_contract: {input: {max_input_tokens: 8k}}",
+        "data: {chunking: {max_tokens_per_chunk: }}",
+        "data: {gold: [cuad, other]}",
+        "data: {gold: [{source: {type: hf_dataset, id: a/b}, role: train}]}",
+        "data: {synthetic: {enabled: true, target_rows: many}}",
+        "data: {splits: {test: gold}}",
+        "training: {phases: [sft]}",
+        "eval: {baselines: [frontier]}",
+        "quantization: {variants: [awq]}",
+    ],
+)
+def test_a_section_of_the_wrong_shape_still_imports(extra):
+    # Regression: each of these crashed spec.load with a TypeError or AttributeError, so the API answered 500
+    # and Home showed "Internal Server Error" instead of a project or a reason.
+    r = spec.load(MINIMAL + extra)
+    assert r["project"]["goal"] == "A tiny model"
+
+
+def test_an_unmappable_spec_is_refused_with_a_reason(client):
+    # Regression: the same class of crash anywhere else in the mapping must be a 400 with a message.
+    text = MINIMAL + "compute: {accelerator: H100}"
+    with pytest.raises(ValueError, match="unexpected shape"):
+        spec.load(text)
+    r = client.post("/api/projects/from-spec", json={"yaml": text, "preview": True})
+    assert r.status_code == 400 and "unexpected shape" in r.json()["detail"]
+
+
 def test_from_spec_creates_a_project_but_starts_nothing(client, monkeypatch):
     sent = []
     monkeypatch.setattr(tuner, "send", lambda pid, text, role="user", meta=None: sent.append(text))
