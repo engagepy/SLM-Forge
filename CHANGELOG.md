@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0]
+
 ### Added
 - **Build specs.** `uv run slm spec <file.yaml>` imports a YAML build recipe (`kind: slm_build`) as a
   project: name, goal, the output contract as the system prompt, and a plan (data sources,
@@ -13,9 +15,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
   Dry run by default; `--start` creates the project on the running server and starts the Tuner,
   which still asks before every run. On Home, "Or import a build spec (YAML)" previews the
   project and its warnings before creating anything. API: `POST /api/projects/from-spec`
-  (`preview: true` creates nothing).
+  (`preview: true` creates nothing). A spec with a section of the wrong shape is imported without
+  it, or refused with the reason.
 
 ### Fixed
+- **Fine-tuned Qwen3 models no longer score 0.** Qwen3's chat template trains an empty
+  `<think></think>` block into every answer, so the model wrote it before its JSON and the scorer
+  read the whole answer as invalid. The block is now stripped before scoring, and hidden in Try it
+  and the Playground.
+- Buttons show a pointer cursor again.
 - **A published model card always has the Hub's YAML metadata.** Publishing an export made before
   model cards carried front matter now adds it (licence, base model, library, pipeline), plus the
   licence section and licence files, so Hugging Face no longer shows "empty or missing yaml
@@ -78,7 +86,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Keys in one place: `OPENAI_API_KEY` and `HF_TOKEN` both read from `.env`.
 - Apache-2.0 licence, contributing guide, security policy and CI on Apple Silicon.
 
-[Unreleased]: https://github.com/engagepy/SLM-Forge/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/engagepy/SLM-Forge/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/engagepy/SLM-Forge/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/engagepy/SLM-Forge/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/engagepy/SLM-Forge/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/engagepy/SLM-Forge/releases/tag/v0.1.0
